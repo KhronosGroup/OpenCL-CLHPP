@@ -1325,6 +1325,8 @@ static cl_int clGetDeviceCooperativeMatrixInfoKHR_variants(
     int // num_calls
     )
 {
+    TEST_ASSERT_EQUAL(device, make_device_id(0));
+
     const cl_uint input =
         input_value_size == sizeof(cl_uint) && input_value != nullptr
             ? *static_cast<const cl_uint *>(input_value)
