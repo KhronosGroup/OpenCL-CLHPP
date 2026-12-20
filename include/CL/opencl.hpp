@@ -1002,6 +1002,10 @@ static inline cl_int errHandler (cl_int err, const char * errStr = nullptr)
 #define __GET_IMAGE_REQUIREMENT_INFO_EXT_ERR            CL_HPP_ERR_STR_(clGetImageRequirementsInfoEXT)
 #endif //cl_ext_image_requirements_info
 
+#if defined(cl_khr_cooperative_matrix)
+#define __GET_DEVICE_COOPERATIVE_MATRIX_INFO_KHR_ERR    CL_HPP_ERR_STR_(clGetDeviceCooperativeMatrixInfoKHR)
+#endif // cl_khr_cooperative_matrix
+
 /**
  * CL 1.2 version that uses device fission.
  */
@@ -1124,6 +1128,11 @@ CL_HPP_DEFINE_STATIC_MEMBER_ PFN_clGetMutableCommandInfoKHR pfn_clGetMutableComm
 CL_HPP_CREATE_CL_EXT_FCN_PTR_ALIAS_(clGetImageRequirementsInfoEXT);
 CL_HPP_DEFINE_STATIC_MEMBER_ PFN_clGetImageRequirementsInfoEXT pfn_clGetImageRequirementsInfoEXT  = nullptr;
 #endif
+
+#if defined(cl_khr_cooperative_matrix)
+CL_HPP_CREATE_CL_EXT_FCN_PTR_ALIAS_(clGetDeviceCooperativeMatrixInfoKHR);
+CL_HPP_DEFINE_STATIC_MEMBER_ PFN_clGetDeviceCooperativeMatrixInfoKHR pfn_clGetDeviceCooperativeMatrixInfoKHR = nullptr;
+#endif // cl_khr_cooperative_matrix
 
 #if defined(cl_ext_device_fission)
 CL_HPP_CREATE_CL_EXT_FCN_PTR_ALIAS_(clCreateSubDevicesEXT);
@@ -1650,6 +1659,7 @@ inline cl_int getInfoHelper(Func f, cl_uint name, T* param, int, typename T::cl_
     F(cl_device_info, CL_DEVICE_CROSS_DEVICE_SHARED_MEM_CAPABILITIES_INTEL, cl_device_unified_shared_memory_capabilities_intel ) \
     F(cl_device_info, CL_DEVICE_SHARED_SYSTEM_MEM_CAPABILITIES_INTEL, cl_device_unified_shared_memory_capabilities_intel )
 
+/* Traits for query return types. */
 template <typename enum_type, cl_int Name>
 struct param_traits {};
 
@@ -1660,6 +1670,20 @@ struct param_traits<detail:: token,param_name>       \
 {                                                    \
     enum { value = param_name };                     \
     typedef T param_type;                            \
+};
+
+/* Traits for input types, for queries that take one.
+ * input_type is void for queries that take no input_value.
+ */
+template <typename enum_type, cl_int Name>
+struct param_input_traits {};
+
+#define CL_HPP_DECLARE_PARAM_INPUT_TRAITS_(token, param_name, I) \
+struct token;                                              \
+template<>                                                 \
+struct param_input_traits<detail:: token,param_name>       \
+{                                                          \
+    typedef I input_type;                                  \
 };
 
 CL_HPP_PARAM_NAME_INFO_1_0_(CL_HPP_DECLARE_PARAM_TRAITS_)
@@ -1938,6 +1962,15 @@ CL_HPP_DECLARE_PARAM_TRAITS_(cl_device_info, CL_DEVICE_DOUBLE_FP_ATOMIC_CAPABILI
 CL_HPP_DECLARE_PARAM_TRAITS_(cl_device_info, CL_DEVICE_HALF_FP_ATOMIC_CAPABILITIES_EXT, cl_device_fp_atomic_capabilities_ext)
 #endif /* cl_ext_float_atomics */
 
+#if defined(cl_khr_cooperative_matrix)
+CL_HPP_DECLARE_PARAM_TRAITS_(cl_device_info, CL_DEVICE_COOPERATIVE_MATRIX_POINTER_ALIGNMENT_KHR, cl_uint)
+CL_HPP_DECLARE_PARAM_TRAITS_(cl_device_info, CL_DEVICE_COOPERATIVE_MATRIX_STRIDE_MULTIPLE_KHR, cl_uint)
+CL_HPP_DECLARE_PARAM_TRAITS_(cl_device_cooperative_matrix_info_khr, CL_DEVICE_COOPERATIVE_MATRIX_DEFAULT_SUB_GROUP_VARIANTS_KHR, cl::vector<cl_device_cooperative_matrix_variant_khr>)
+CL_HPP_DECLARE_PARAM_TRAITS_(cl_device_cooperative_matrix_info_khr, CL_DEVICE_COOPERATIVE_MATRIX_SUB_GROUP_VARIANTS_KHR, cl::vector<cl_device_cooperative_matrix_variant_khr>)
+CL_HPP_DECLARE_PARAM_INPUT_TRAITS_(cl_device_cooperative_matrix_info_khr, CL_DEVICE_COOPERATIVE_MATRIX_DEFAULT_SUB_GROUP_VARIANTS_KHR, void)
+CL_HPP_DECLARE_PARAM_INPUT_TRAITS_(cl_device_cooperative_matrix_info_khr, CL_DEVICE_COOPERATIVE_MATRIX_SUB_GROUP_VARIANTS_KHR, cl_uint)
+#endif // cl_khr_cooperative_matrix
+
 #if defined(cl_intel_command_queue_families)
 CL_HPP_PARAM_NAME_CL_INTEL_COMMAND_QUEUE_FAMILIES_(CL_HPP_DECLARE_PARAM_TRAITS_)
 #endif // cl_intel_command_queue_families
@@ -2002,6 +2035,40 @@ getInfo(Func f, const Arg0& arg0, const Arg1& arg1, cl_uint name, T* param)
 {
     GetInfoFunctor1<Func, Arg0, Arg1> f0 = { f, arg0, arg1 };
     return getInfoHelper(f0, name, param, 0);
+}
+
+template <typename Func, typename Arg0>
+struct GetInfoWithInputFunctor0
+{
+    Func f_; const Arg0& arg0_; size_type input_size_; const void* input_;
+    cl_int operator ()(
+        cl_uint param, size_type size, void* value, size_type* size_ret)
+    { return f_(arg0_, param, input_size_, input_, size, value, size_ret); }
+};
+
+template <typename Func, typename Arg0, typename T>
+inline cl_int
+getInfoWithInput(Func f, const Arg0& arg0, cl_uint name,
+    size_type input_size, const void* input, T* param)
+{
+    GetInfoWithInputFunctor0<Func, Arg0> f0 = { f, arg0, input_size, input };
+    return getInfoHelper(f0, name, param, 0);
+}
+
+// For queries that take no input_value.
+template <typename Func, typename Arg0, typename T>
+inline cl_int
+getInfoWithInput(Func f, const Arg0& arg0, cl_uint name, T* param)
+{
+    return getInfoWithInput(f, arg0, name, 0, nullptr, param);
+}
+
+// For queries that take a single input_value of type I.
+template <typename Func, typename Arg0, typename I, typename T>
+inline cl_int
+getInfoWithInput(Func f, const Arg0& arg0, cl_uint name, const I& input, T* param)
+{
+    return getInfoWithInput(f, arg0, name, sizeof(I), &input, param);
 }
 
 
@@ -2541,6 +2608,15 @@ private:
         default_ = p;
     }
 
+#if defined(cl_khr_cooperative_matrix)
+    template <cl_device_cooperative_matrix_info_khr name>
+    using cooperative_matrix_param_t = typename detail::param_traits<
+        detail::cl_device_cooperative_matrix_info_khr, name>::param_type;
+    template <cl_device_cooperative_matrix_info_khr name>
+    using cooperative_matrix_input_t = typename detail::param_input_traits<
+        detail::cl_device_cooperative_matrix_info_khr, name>::input_type;
+#endif // cl_khr_cooperative_matrix
+
 public:
 #ifdef CL_HPP_UNIT_TEST_ENABLE
     /*! \brief Reset the default.
@@ -2626,6 +2702,95 @@ public:
         }
         return param;
     }
+
+#if defined(cl_khr_cooperative_matrix)
+    //! \brief Wrapper for clGetDeviceCooperativeMatrixInfoKHR(), for queries without an input_value.
+    template <typename T>
+    cl_int getCooperativeMatrixInfo(
+        cl_device_cooperative_matrix_info_khr name, T* param) const
+    {
+#if CL_HPP_TARGET_OPENCL_VERSION >= 120
+        cl_platform_id platform = nullptr;
+        CL_(clGetDeviceInfo)(object_, CL_DEVICE_PLATFORM, sizeof(platform), &platform, nullptr);
+        CL_HPP_INIT_CL_EXT_FCN_PTR_PLATFORM_(platform, clGetDeviceCooperativeMatrixInfoKHR);
+#endif
+#if CL_HPP_MINIMUM_OPENCL_VERSION < 120
+        CL_HPP_INIT_CL_EXT_FCN_PTR_(clGetDeviceCooperativeMatrixInfoKHR);
+#endif
+        if (pfn_clGetDeviceCooperativeMatrixInfoKHR == nullptr) {
+            return detail::errHandler(
+                CL_INVALID_OPERATION,
+                __GET_DEVICE_COOPERATIVE_MATRIX_INFO_KHR_ERR);
+        }
+        return detail::errHandler(
+            detail::getInfoWithInput(pfn_clGetDeviceCooperativeMatrixInfoKHR,
+                                     object_, name, param),
+            __GET_DEVICE_COOPERATIVE_MATRIX_INFO_KHR_ERR);
+    }
+
+    //! \brief Wrapper for clGetDeviceCooperativeMatrixInfoKHR(), for queries with an input_value.
+    template <typename I, typename T>
+    cl_int getCooperativeMatrixInfo(
+        cl_device_cooperative_matrix_info_khr name, const I& input, T* param) const
+    {
+#if CL_HPP_TARGET_OPENCL_VERSION >= 120
+        cl_platform_id platform = nullptr;
+        CL_(clGetDeviceInfo)(object_, CL_DEVICE_PLATFORM, sizeof(platform), &platform, nullptr);
+        CL_HPP_INIT_CL_EXT_FCN_PTR_PLATFORM_(platform, clGetDeviceCooperativeMatrixInfoKHR);
+#endif
+#if CL_HPP_MINIMUM_OPENCL_VERSION < 120
+        CL_HPP_INIT_CL_EXT_FCN_PTR_(clGetDeviceCooperativeMatrixInfoKHR);
+#endif
+        if (pfn_clGetDeviceCooperativeMatrixInfoKHR == nullptr) {
+            return detail::errHandler(
+                CL_INVALID_OPERATION,
+                __GET_DEVICE_COOPERATIVE_MATRIX_INFO_KHR_ERR);
+        }
+        return detail::errHandler(
+            detail::getInfoWithInput(pfn_clGetDeviceCooperativeMatrixInfoKHR,
+                object_, name, input, param),
+            __GET_DEVICE_COOPERATIVE_MATRIX_INFO_KHR_ERR);
+    }
+
+    /*! \brief Wrapper for clGetDeviceCooperativeMatrixInfoKHR() that returns
+     *  by value, for queries that take no input_value, e.g.
+     *  CL_DEVICE_COOPERATIVE_MATRIX_DEFAULT_SUB_GROUP_VARIANTS_KHR.
+     */
+    template <cl_device_cooperative_matrix_info_khr name>
+    typename std::enable_if<
+        std::is_void<cooperative_matrix_input_t<name>>::value,
+        cooperative_matrix_param_t<name>>::type
+    getCooperativeMatrixInfo(cl_int* err = nullptr) const
+    {
+        cooperative_matrix_param_t<name> param{};
+        cl_int result = getCooperativeMatrixInfo(name, &param);
+        if (err != nullptr) {
+            *err = result;
+        }
+        return param;
+    }
+
+    /*! \brief Wrapper for clGetDeviceCooperativeMatrixInfoKHR() that returns
+     *  by value, for queries that take an input_value, e.g.
+     *  CL_DEVICE_COOPERATIVE_MATRIX_SUB_GROUP_VARIANTS_KHR, which takes a
+     *  cl_uint sub-group size.
+     */
+    template <cl_device_cooperative_matrix_info_khr name>
+    typename std::enable_if<
+        !std::is_void<cooperative_matrix_input_t<name>>::value,
+        cooperative_matrix_param_t<name>>::type
+    getCooperativeMatrixInfo(
+        const cooperative_matrix_input_t<name>& input,
+        cl_int* err = nullptr) const
+    {
+        cooperative_matrix_param_t<name> param{};
+        cl_int result = getCooperativeMatrixInfo(name, input, &param);
+        if (err != nullptr) {
+            *err = result;
+        }
+        return param;
+    }
+#endif // cl_khr_cooperative_matrix
 
 #if CL_HPP_TARGET_OPENCL_VERSION >= 210
     /**
