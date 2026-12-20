@@ -1005,6 +1005,7 @@ static inline cl_int errHandler (cl_int err, const char * errStr = nullptr)
 #if defined(cl_khr_cooperative_matrix)
 #define __GET_DEVICE_COOPERATIVE_MATRIX_INFO_KHR_ERR    CL_HPP_ERR_STR_(clGetDeviceCooperativeMatrixInfoKHR)
 #endif // cl_khr_cooperative_matrix
+
 /**
  * CL 1.2 version that uses device fission.
  */
