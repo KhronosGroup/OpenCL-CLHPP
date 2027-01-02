@@ -406,6 +406,9 @@ MAKE_REFCOUNT_STUBS(cl_command_buffer_khr, clRetainCommandBufferKHR, clReleaseCo
 void setUp(void)
 {
     /* init extensions addresses with mocked functions */
+#if defined(cl_khr_cooperative_matrix)
+    cl::pfn_clGetDeviceCooperativeMatrixInfoKHR = ::clGetDeviceCooperativeMatrixInfoKHR;
+#endif
 #if defined(cl_khr_command_buffer)
     cl::pfn_clCreateCommandBufferKHR = ::clCreateCommandBufferKHR;
     cl::pfn_clFinalizeCommandBufferKHR = ::clFinalizeCommandBufferKHR;
@@ -432,11 +435,9 @@ void setUp(void)
     cl::pfn_clEnqueueAcquireExternalMemObjectsKHR = ::clEnqueueAcquireExternalMemObjectsKHR;
     cl::pfn_clEnqueueReleaseExternalMemObjectsKHR = ::clEnqueueReleaseExternalMemObjectsKHR;
 #endif
-
 #if defined(cl_ext_image_requirements_info)
     cl::pfn_clGetImageRequirementsInfoEXT = ::clGetImageRequirementsInfoEXT;
 #endif
-
 #if defined(cl_ext_device_fission)
     cl::pfn_clCreateSubDevicesEXT = ::clCreateSubDevicesEXT;
 #endif
@@ -495,6 +496,9 @@ void tearDown(void)
 #endif
     }
 
+#if defined(cl_khr_cooperative_matrix)
+    cl::pfn_clGetDeviceCooperativeMatrixInfoKHR = nullptr;
+#endif
 #if defined(cl_khr_command_buffer)
     cl::pfn_clCreateCommandBufferKHR = nullptr;
     cl::pfn_clFinalizeCommandBufferKHR = nullptr;
@@ -1308,6 +1312,130 @@ void testPlatformWithZeroDevices(void)
     cl_int errCode = p.getDevices(CL_DEVICE_TYPE_ALL, &devices);
     TEST_ASSERT_EQUAL(CL_SUCCESS, errCode);
     TEST_ASSERT_EQUAL(0, devices.size());
+}
+
+static cl_int clGetDeviceCooperativeMatrixInfoKHR_variants(
+    cl_device_id device,
+    cl_device_cooperative_matrix_info_khr param_name,
+    size_t input_value_size,
+    const void* input_value,
+    size_t param_value_size,
+    void* param_value,
+    size_t* param_value_size_ret,
+    int // num_calls
+    )
+{
+    TEST_ASSERT_EQUAL(device, make_device_id(0));
+
+    const cl_uint input =
+        input_value_size == sizeof(cl_uint) && input_value != nullptr
+            ? *static_cast<const cl_uint *>(input_value)
+            : 128;
+    const cl_uint divisor =
+        param_name == CL_DEVICE_COOPERATIVE_MATRIX_DEFAULT_SUB_GROUP_VARIANTS_KHR ?
+        1 : 2;
+    const cl_device_cooperative_matrix_variant_khr variants[] = {
+        {
+            input / divisor, input / divisor, input / divisor,
+            CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP16_KHR,
+            CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP32_KHR,
+            CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP32_KHR,
+            CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP64_KHR,
+            CL_TRUE,
+        },
+        {
+            input, input + 8, input + 16,
+            CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT8_KHR,
+            CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT16_KHR,
+            CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT32_KHR,
+            CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT64_KHR,
+            CL_FALSE,
+        },
+    };
+    switch (param_name) {
+    case CL_DEVICE_COOPERATIVE_MATRIX_DEFAULT_SUB_GROUP_VARIANTS_KHR:
+    case CL_DEVICE_COOPERATIVE_MATRIX_SUB_GROUP_VARIANTS_KHR:
+        if (param_value_size == sizeof(variants) && param_value) {
+            memcpy(param_value, variants, sizeof(variants));
+        }
+        if (param_value_size_ret) {
+            *param_value_size_ret = sizeof(variants);
+        }
+        return CL_SUCCESS;
+    default: break;
+    }
+    TEST_FAIL();
+    return CL_INVALID_OPERATION;
+}
+
+void testDeviceGetCooperativeMatrixMatrixInfoDefault(void)
+{
+#if defined(cl_khr_cooperative_matrix)
+    clGetDeviceInfo_StubWithCallback(clGetDeviceInfo_platform);
+    clGetPlatformInfo_StubWithCallback(clGetPlatformInfo_version_1_2);
+    clReleaseDevice_ExpectAndReturn(make_device_id(0), CL_SUCCESS);
+
+    cl::Device device(make_device_id(0));
+
+    clGetDeviceCooperativeMatrixInfoKHR_StubWithCallback(clGetDeviceCooperativeMatrixInfoKHR_variants);
+
+    cl_int errorCode = -1;
+    auto variants = device.getCooperativeMatrixInfo<
+        CL_DEVICE_COOPERATIVE_MATRIX_DEFAULT_SUB_GROUP_VARIANTS_KHR>(
+        &errorCode);
+    TEST_ASSERT_EQUAL(errorCode, CL_SUCCESS);
+    TEST_ASSERT_EQUAL(variants.size(), 2);
+    TEST_ASSERT_EQUAL(variants[0].m_size, 128);
+    TEST_ASSERT_EQUAL(variants[0].a_type, CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP16_KHR);
+    TEST_ASSERT_EQUAL(variants[0].saturating_accumulation, CL_TRUE);
+    TEST_ASSERT_EQUAL(variants[1].n_size, 128 + 8);
+    TEST_ASSERT_EQUAL(variants[1].a_type, CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT8_KHR);
+    TEST_ASSERT_EQUAL(variants[1].saturating_accumulation, CL_FALSE);
+
+    std::vector<cl_device_cooperative_matrix_variant_khr> check(variants.size());
+    errorCode = device.getCooperativeMatrixInfo(
+        CL_DEVICE_COOPERATIVE_MATRIX_DEFAULT_SUB_GROUP_VARIANTS_KHR,
+        &check);
+    TEST_ASSERT_EQUAL(errorCode, CL_SUCCESS);
+    TEST_ASSERT_EQUAL(variants[0].m_size, check[0].m_size);
+    TEST_ASSERT_EQUAL(variants[1].a_type, check[1].a_type);
+#endif
+}
+
+void testDeviceGetCooperativeMatrixMatrixInfoSubgroupSize(void)
+{
+#if defined(cl_khr_cooperative_matrix)
+    clGetDeviceInfo_StubWithCallback(clGetDeviceInfo_platform);
+    clGetPlatformInfo_StubWithCallback(clGetPlatformInfo_version_1_2);
+    clReleaseDevice_ExpectAndReturn(make_device_id(0), CL_SUCCESS);
+
+    cl::Device device(make_device_id(0));
+
+    clGetDeviceCooperativeMatrixInfoKHR_StubWithCallback(clGetDeviceCooperativeMatrixInfoKHR_variants);
+
+    cl_int errorCode = -1;
+    auto variants = device.getCooperativeMatrixInfo<
+        CL_DEVICE_COOPERATIVE_MATRIX_SUB_GROUP_VARIANTS_KHR>(
+        8,
+        &errorCode);
+    TEST_ASSERT_EQUAL(errorCode, CL_SUCCESS);
+    TEST_ASSERT_EQUAL(variants.size(), 2);
+    TEST_ASSERT_EQUAL(variants[0].m_size, 4);
+    TEST_ASSERT_EQUAL(variants[0].a_type, CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_FP16_KHR);
+    TEST_ASSERT_EQUAL(variants[0].saturating_accumulation, CL_TRUE);
+    TEST_ASSERT_EQUAL(variants[1].n_size, 8 + 8);
+    TEST_ASSERT_EQUAL(variants[1].a_type, CL_DEVICE_COOPERATIVE_MATRIX_COMPONENT_TYPE_SINT8_KHR);
+    TEST_ASSERT_EQUAL(variants[1].saturating_accumulation, CL_FALSE);
+
+    std::vector<cl_device_cooperative_matrix_variant_khr> check(variants.size());
+    errorCode = device.getCooperativeMatrixInfo(
+        CL_DEVICE_COOPERATIVE_MATRIX_SUB_GROUP_VARIANTS_KHR,
+        8,
+        &check);
+    TEST_ASSERT_EQUAL(errorCode, CL_SUCCESS);
+    TEST_ASSERT_EQUAL(variants[0].m_size, check[0].m_size);
+    TEST_ASSERT_EQUAL(variants[1].a_type, check[1].a_type);
+#endif
 }
 
 /****************************************************************************
